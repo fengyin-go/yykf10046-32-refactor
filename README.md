@@ -11,14 +11,17 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
+│   ├── src/views/AttributionView.vue    归因业务联工作台
 │   ├── src/data/modules.ts              18个业务模块配置
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/attribution.py  领用/材料/补领/送审接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/attribution.py  统一归属核验与归因业务联
 │   ├── app/services/base.py     共享服务骨架
-│   └── app/store.py          内存数据仓库与示例数据
+│   └── app/store.py          持久化数据仓库与示例数据
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -45,6 +48,24 @@ npm run dev
 
 前端默认监听 `http://127.0.0.1:5173/`，dev server 不会自动打开浏览器，
 需要自己访问。`/api` 由 vite 代理到后端 `http://127.0.0.1:8000`。
+
+## 归因业务联
+
+复核员先调用预测详情（`GET /api/prediction/{id}`，字段不变）核对模型作答，
+再领用案件取得归因业务联（`POST /api/prediction/{id}/claim`）。业务联冻结领用时的
+案例编号、模型版本、原类别和预测记录编号；同一案例后到的其他模型版本只作为候选，
+不会替换已领用的预测。
+
+- `GET /api/attribution`：业务联列表，包含候选与送审资格。
+- `GET /api/attribution/{id}/material`：成案材料，`来源` 区分 `原件` 与 `后到`。
+- `POST /api/attribution/{id}/material/accept`：受理并取得材料编号；
+  `GET /api/attribution/materials/{材料编号}/resume` 可中断后继续下载。
+- `POST /api/attribution/{id}/supplement`：补领材料，必须指向原预测；
+  指向其他预测或资格无法核实时转为 `待补依据`（也可 `POST /api/attribution/{id}/pending-basis` 直接登记）。
+- `POST /api/prediction/{id}/submit`：从业务联办结送审，只确认业务联指向的那份预测；
+  未取得资格的预测不能确认，同案例其他版本不变。
+
+前端“归因业务联”页面提供同样的领用、下载、受理、补领、登记待补依据和送审操作。
 
 ## 业务模块
 

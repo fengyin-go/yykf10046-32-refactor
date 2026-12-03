@@ -17,17 +17,28 @@ class PredictionService(BaseModuleService):
     ACTION_RULES = {"确认预测": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
 
+    @staticmethod
+    def _confidence(value: Any) -> float | None:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
     def _check_confidence_threshold(self, confidence: float) -> bool:
         """检查置信度是否低于阈值，低于阈值需要人工复核。"""
         rules = store.rows("confidence")
         for rule in rules:
-            if rule.get("status") == "已确认":
+            if rule.get("status") != "已确认":
+                continue
+            try:
                 threshold = float(rule.get("最低阈值", 50))
-                if confidence < threshold:
-                    return True
+            except (TypeError, ValueError):
+                continue
+            if confidence < threshold:
+                return True
         return False
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(self, entry_id: int, action: str, remark: str | None = None) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
@@ -35,8 +46,26 @@ class PredictionService(BaseModuleService):
         if target is None:
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
         if target == "已确认":
-            conf = float(entry.get("置信度", 100))
-            if self._check_confidence_threshold(conf):
+            # 同一案例一旦出具了归因业务联，只有业务联指向的预测可以确认；
+            # 后到的新版本不会被当前最新结果顶替。
+            from app.services import SERVICES
+            from app.services.attribution import AttributionService
+            service = SERVICES["attribution"]
+            assert isinstance(service, AttributionService)
+            same_case = service.find_case_slip(entry)
+            if same_case is not None and same_case.get("_prediction_id") != entry.get("id"):
+                return None, (
+                    f"案例 {entry.get('案例编号')} 的送审资格属于业务联 "
+                    f"{same_case.get('业务联编号')} 指向的预测记录 "
+                    f"{same_case.get('预测记录编号')}，不能用当前最新结果替换已领取的候选"
+                )
+            slip = service.find_slip(entry)
+            if slip is not None:
+                qualified, _slip, reason = service.is_qualified(entry.get("id"))
+                if not qualified:
+                    return None, reason
+            conf = self._confidence(entry.get("置信度"))
+            if conf is not None and self._check_confidence_threshold(conf):
                 entry["abnormal"] = True
         entry["status"] = target
         entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])

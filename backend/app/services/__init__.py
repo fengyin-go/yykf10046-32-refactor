@@ -17,6 +17,7 @@ from app.services.batch import BatchService
 from app.services.source import SourceService
 from app.services.export import ExportService
 from app.services.audit import AuditService
+from app.services.attribution import AttributionService
 from app.services.threshold import ThresholdService
 from app.services.retrain import RetrainService
 from app.services.comparison import ComparisonService
@@ -39,6 +40,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "source": SourceService(),
     "export": ExportService(),
     "audit": AuditService(),
+    "attribution": AttributionService(),
     "threshold": ThresholdService(),
     "retrain": RetrainService(),
     "comparison": ComparisonService(),
